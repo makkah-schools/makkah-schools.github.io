@@ -33,8 +33,19 @@ def clean(x):
     return x
 
 # ---------- read spreadsheet ----------
-ws = openpyxl.load_workbook(xlsx, read_only=True).worksheets[0]
-rows = list(ws.iter_rows(values_only=True))
+# cells holding a link (an Excel hyperlink or =HYPERLINK("url","text"), e.g. «رابط موقع المدرسة») keep the URL;
+# every other cell keeps its value as shown in Excel
+ws_f = openpyxl.load_workbook(xlsx).worksheets[0]
+ws_v = openpyxl.load_workbook(xlsx, data_only=True).worksheets[0]
+def link_of(c):
+    if c.hyperlink is not None and c.hyperlink.target: return c.hyperlink.target.strip()
+    if isinstance(c.value, str) and c.value.lstrip().upper().startswith('=HYPERLINK('):
+        m = re.search(r'"(https?://[^"]+)"', c.value)
+        if m: return m.group(1).strip()
+    return None
+rows = []
+for rf, rv in zip(ws_f.iter_rows(), ws_v.iter_rows()):
+    rows.append(tuple(link_of(cf) or cv.value for cf, cv in zip(rf, rv)))
 hdr_i = next(i for i, r in enumerate(rows) if r and 'الرقم الوزاري' in [str(c or '').strip() for c in r])
 hdr = [str(c or '').strip() for c in rows[hdr_i]]
 col = {h: i for i, h in enumerate(hdr) if h}
@@ -176,7 +187,16 @@ if pw:
     from cryptography.hazmat.primitives import hashes
     ITER = 600000
     salt, iv = secrets.token_bytes(16), secrets.token_bytes(12)
-    key = PBKDF2HMAC(algorithm=hashes.SHA256(), length=32, salt=salt, iterations=ITER).derive(pw.encode('utf-8'))
+    # keep the salt of the published secure.js: the key stays the same, so viewers stay signed in and the key
+    # linked to the owner's account keeps working. The password must open the current file.
+    if os.path.exists(secure_path) and os.environ.get('SCHOOL_NEW_SALT') != '1':
+        prev = json.loads(open(secure_path, encoding='utf-8').read().split('=', 1)[1].rstrip().rstrip(';'))
+        salt, ITER = base64.b64decode(prev['salt']), int(prev['iter'])
+        key = PBKDF2HMAC(algorithm=hashes.SHA256(), length=32, salt=salt, iterations=ITER).derive(pw.encode('utf-8'))
+        try: AESGCM(key).decrypt(base64.b64decode(prev['iv']), base64.b64decode(prev['ct']), None)
+        except Exception: sys.exit('SCHOOL_ADMIN_PASSWORD does not open the current secure.js (set SCHOOL_NEW_SALT=1 to start a new key)')
+    else:
+        key = PBKDF2HMAC(algorithm=hashes.SHA256(), length=32, salt=salt, iterations=ITER).derive(pw.encode('utf-8'))
     plain = json.dumps({'build': build, 'rows': secrets_by_id}, ensure_ascii=False, separators=(',', ':')).encode('utf-8')
     ct = AESGCM(key).encrypt(iv, plain, None)
     b64 = lambda b: base64.b64encode(b).decode()

@@ -13,6 +13,7 @@
   const pl = (n, one, two, few, many) => n === 1 ? one : n === 2 ? two : (n >= 3 && n <= 10) ? `${fmt(n)} ${few}` : `${fmt(n)} ${many}`;
   const schoolsN = n => pl(n, 'مدرسة واحدة', 'مدرستان', 'مدارس', 'مدرسة');
   const resultsN = (n, adj) => pl(n, `نتيجة واحدة ${adj[0]}`, `نتيجتان ${adj[1]}`, `نتائج ${adj[2]}`, `نتيجة ${adj[0]}`);
+  const OWNER_NAME = 'أ/ وفا العرابي'; // database owner (wra003@hotmail.com), shown beside «المسؤول»
   const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
   const STAGES = ['المرحلة الابتدائية', 'المرحلة المتوسطة', 'المرحلة الثانوية'];
@@ -161,6 +162,16 @@
   const ICON_DEL = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6M10 11v6M14 11v6"/></svg>';
   const ICON_EYE = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>';
   const ICON_LOCK = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="10" width="16" height="11" rx="2.5"/><path d="M8 10V7a4 4 0 018 0"/></svg>';
+  const ICON_PIN = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21s-7-6.2-7-11.5a7 7 0 0114 0C19 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/></svg>';
+  /* school location: the Excel column «رابط موقع المدرسة» holds a Google Maps link */
+  const MAP_COL = 'رابط موقع المدرسة';
+  const safeUrl = v => { const t = String(v || '').trim(); return /^https?:\/\/[^\s"'<>]+$/i.test(t) ? t : ''; };
+  function mapOf(s) { const i = (META.cols || []).indexOf(MAP_COL); return i < 0 ? '' : safeUrl((s.raw || [])[i]); }
+  function mapPlain(v) {
+    const u = safeUrl(v); if (!u) return String(v || '');
+    const m = u.match(/[?&](?:q|query)=(-?\d+(?:\.\d+)?),\s*(-?\d+(?:\.\d+)?)/);
+    return m ? `${m[1]}, ${m[2]}` : u.replace(/^https?:\/\//i, '');
+  }
   function card(s) {
     const h = hits.get(s.id);
     const why = h && h.category !== 'exact' && h.reason ? `<div class="why ${h.category === 'possible' ? 'possible' : ''}">${esc(h.reason)}</div>` : '';
@@ -182,7 +193,7 @@ ${why}
 <div class="detail"><dt>مكتب التعليم</dt><dd>${dd(s.office)}</dd></div>
 <div class="detail"><dt>السلطة</dt><dd>${dd(s.authority)}</dd></div>
 <div class="detail wide"><dt>${managerTitle(s)}</dt><dd>${dd(s.manager)}</dd></div>
-</dl>${contactBlock(s)}${g}<button type="button" class="view-all" data-view="${s.id}">${ICON_EYE}عرض جميع البيانات</button>${editor ? `<div class="edit-row"><button type="button" class="ebtn" data-edit="${s.id}">${ICON_EDIT}تعديل</button><button type="button" class="ebtn del" data-del="${s.id}">${ICON_DEL}حذف</button></div>` : ''}</article>`;
+</dl>${contactBlock(s)}${g}<div class="card-actions"><button type="button" class="view-all" data-view="${s.id}">${ICON_EYE}عرض جميع البيانات</button>${mapOf(s) ? `<a class="view-all map-link" href="${esc(mapOf(s))}" target="_blank" rel="noopener" aria-label="موقع ${esc(s.name)} على الخريطة">${ICON_PIN}الخريطة</a>` : ''}</div>${editor ? `<div class="edit-row"><button type="button" class="ebtn" data-edit="${s.id}">${ICON_EDIT}تعديل</button><button type="button" class="ebtn del" data-del="${s.id}">${ICON_DEL}حذف</button></div>` : ''}</article>`;
   }
 
   function render() {
@@ -443,8 +454,10 @@ ${why}
     ['م', 6, (s, i) => i + 1], ['الرقم الوزاري', 14, s => s.code], ['اسم المدرسة', 46, s => s.name], ['المرحلة', 18, s => s.stage],
     ['الجنس', 9, s => s.gender], ['نوع التعليم', 20, s => s.type], ['مكتب التعليم', 18, s => s.office],
     ['المحافظة', 14, s => s.gov], ['القطاع', 13, s => s.sector], ['المدينة / القرية', 30, s => s.town],
-    ['المنطقة الإدارية', 14, s => s.region], ['السلطة', 9, s => s.authority], ['مدير / مديرة المدرسة', 34, s => s.manager]
+    ['المنطقة الإدارية', 14, s => s.region], ['السلطة', 9, s => s.authority], ['مدير / مديرة المدرسة', 34, s => s.manager],
+    ['موقع المدرسة', 17, s => { const u = mapOf(s); return u ? { text: 'عرض على الخريطة', hyperlink: u } : ''; }]
   ];
+  const MAP_XL = COLS.findIndex(c => c[0] === 'موقع المدرسة') + 1;
   async function saveWorkbook(wb, name) {
     const buf = await wb.xlsx.writeBuffer();
     const url = URL.createObjectURL(new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
@@ -476,6 +489,7 @@ ${why}
       rows.forEach((s, i) => {
         const r = ws.addRow(cols.map(c => c[2](s, i) ?? ''));
         r.getCell(2).numFmt = '@'; r.getCell(1).alignment = { horizontal: 'center' };
+        if (r.getCell(MAP_XL).value && r.getCell(MAP_XL).value.hyperlink) r.getCell(MAP_XL).font = { color: { argb: 'FF1F5FA8' }, underline: true };
         if (admin) for (let c = COLS.length + 1; c <= cols.length; c++) r.getCell(c).numFmt = '@';
       });
       ws.autoFilter = { from: { row: 1, column: 1 }, to: { row: 1, column: cols.length } };
@@ -515,6 +529,7 @@ ${why}
   }
   function valueHtml(h, v) {
     if (!v) return '<span class="none">فارغ في الملف</span>';
+    if (h === MAP_COL) { const u = safeUrl(v); return u ? `<a class="map-a" href="${esc(u)}" target="_blank" rel="noopener">${ICON_PIN}عرض على الخريطة</a>` : esc(v); }
     if (PHONE_RE.test(h)) { const l = localPhone(v); return `<a class="ltr" href="tel:${l}">${esc(l)}</a>`; }
     if (/البريد/.test(h)) return `<a href="mailto:${esc(v)}">${esc(v)}</a>`;
     if (/هوية|الرقم الوزاري/.test(h)) return `<span class="ltr">${esc(v)}</span>`;
@@ -548,6 +563,7 @@ ${why}
   const hijriSpace = t => String(t).replace(/(\d)\s*هـ/g, '$1 هـ');
   function printValue(h, v) {
     if (!v) return '<span class="none">—</span>';
+    if (h === MAP_COL) return `<span class="ltr">${esc(mapPlain(v))}</span>`;
     if (PHONE_RE.test(h)) return `<span class="ltr">${esc(localPhone(v))}</span>`;
     if (/هوية|البريد|الرقم الوزاري/.test(h)) return `<span class="ltr">${esc(v)}</span>`;
     return esc(v);
@@ -674,7 +690,7 @@ ${deps.length && deps.some(r => r.v) ? `<tr class="sec-title"><td colspan="4">ب
     b.classList.toggle('on', admin);
     $('admin-label').textContent = admin ? 'الإدارة · خروج' : 'دخول الإدارة';
     $('add-school').hidden = !editor;
-    $('owner-label').textContent = editor ? 'المسؤول · خروج' : 'المسؤول';
+    $('owner-label').textContent = editor ? `المسؤول: ${OWNER_NAME} · خروج` : `المسؤول: ${OWNER_NAME}`;
     $('owner-btn').classList.toggle('on', editor);
     b.setAttribute('aria-label', admin ? 'الخروج من وضع الإدارة' : 'دخول الإدارة لعرض بيانات المديرين');
     $('export-note').textContent = admin
@@ -753,6 +769,7 @@ ${deps.length && deps.some(r => r.v) ? `<tr class="sec-title"><td colspan="4">ب
     'المرحلة': { req: true, select: true }, 'جنس المدرسة': { req: true, select: true },
     'هوية مدير المدرسة': { ltr: true, sec: true, inputmode: 'numeric' }, 'جوال مدير المدرسة': { ltr: true, sec: true, inputmode: 'tel' },
     'البريد الإلكتروني لمدير المدرسة': { ltr: true, sec: true, type: 'email', wide: true }, 'اسم مدير المدرسة': { wide: true, sec: true },
+    'رابط موقع المدرسة': { ltr: true, wide: true, type: 'url' },
     'اسم الوكيل/ة': { wide: true, dep: true }, 'رقم الوكيل/ة': { ltr: true, dep: true, inputmode: 'tel' }, 'هوية الوكيل/ة': { ltr: true, dep: true, inputmode: 'numeric' }
   };
   const isMgrCol = h => (META.secretCols || []).includes(h) || h === 'اسم مدير المدرسة';
@@ -824,6 +841,8 @@ ${deps.length && deps.some(r => r.v) ? `<tr class="sec-title"><td colspan="4">ب
     for (const [h, k] of Object.entries(FIELD_KIND)) if (k.req && (META.order || []).includes(h) && !vals[h]) errs.push(`«${h}» مطلوب`);
     for (const h of ['هوية مدير المدرسة', 'هوية الوكيل/ة']) { const v = vals[h]; if (v && !/^\d{10}$/.test(digits(v))) errs.push(`«${h}» يجب أن يكون 10 أرقام`); }
     for (const h of ['جوال مدير المدرسة', 'رقم الوكيل/ة']) { const v = vals[h]; if (v && !/^0?5\d{8}$/.test(localPhone(v))) errs.push(`«${h}» يجب أن يكون رقم جوال مثل 05xxxxxxxx`); }
+    const mu = vals[MAP_COL];
+    if (mu && !safeUrl(mu)) errs.push(`«${MAP_COL}» يجب أن يكون رابطًا يبدأ بـ https://`);
     const em = vals['البريد الإلكتروني لمدير المدرسة'];
     if (em && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(em)) errs.push('البريد الإلكتروني غير صحيح');
     return { vals, errs };
