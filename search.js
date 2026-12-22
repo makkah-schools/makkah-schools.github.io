@@ -81,10 +81,10 @@
       return vocab.get(t);
     }
     for(const s of list){
-      const name=norm(s.name),manager=norm(s.manager),extras=norm([s.stage,s.gender==='f'?'بنات':s.gender==='m'?'بنين':s.gender,s.sector,s.region,s.town,s.type,s.office].join(' '));
-      const words=new Map([...name.split(' '),...manager.split(' '),...extras.split(' ')] .filter(Boolean).map(w=>[w,0]));
+      const name=norm(s.name),manager=norm(s.manager),specialist=norm(s.specialist||''),extras=norm([s.stage,s.gender==='f'?'بنات':s.gender==='m'?'بنين':s.gender,s.sector,s.region,s.town,s.type,s.office].join(' '));
+      const words=new Map([...name.split(' '),...manager.split(' '),...specialist.split(' '),...extras.split(' ')] .filter(Boolean).map(w=>[w,0]));
       // Adjacent joins allow عبد الله/عبدالله, أبو بكر/أبوبكر and omitted spaces.
-      for(const text of [name,manager]){const ts=text.split(' ');for(let i=0;i<ts.length-1;i++){
+      for(const text of [name,manager,specialist]){const ts=text.split(' ');for(let i=0;i<ts.length-1;i++){
         const joined=ts[i]+ts[i+1],min=Math.max(ts[i].length,ts[i+1].length)+1;
         if(joined.length<=24&&!words.has(joined))words.set(joined,min);
       }}
@@ -96,7 +96,7 @@
       const nameWords=new Set(name.split(' ').filter(Boolean)),nameParts=name.split(' ');
       for(let i=0;i<nameParts.length-1;i++)if((nameParts[i]+nameParts[i+1]).length<=24)nameWords.add(nameParts[i]+nameParts[i+1]);
       for(const w of nameWords)vocab.get(w).nameDocs.push(docs.length);
-      docs.push({s,name,nameFlat:flat(name),managerFlat:flat(manager),altManagers:altManagers.map(flat),words:tokens,nums,identifiers});
+      docs.push({s,name,nameFlat:flat(name),managerFlat:flat(manager),specialistFlat:flat(specialist),altManagers:altManagers.map(flat),words:tokens,nums,identifiers});
     }
     return {docs,vocab:[...vocab.values()],cache:new Map()};
   }
@@ -159,8 +159,10 @@
       }
       if(d.nameFlat===qflat){score=d.s.name===String(raw).trim()?210:200;reason='اسم مطابق';category='exact';}
       else if(mode!=='name'&&(d.managerFlat===qflat||d.altManagers.includes(qflat))){score=193;reason='اسم المدير مطابق';category='exact';}
+      else if(mode!=='name'&&d.specialistFlat&&d.specialistFlat===qflat){score=192;reason='اسم الأخصائي/ة مطابق';category='exact';}
       else if(numericScore>=.98&&!hasOrdinal){score=199;reason=numericReason;category='exact';}
       else if(qflat.length>=2&&(d.nameFlat.includes(qflat)||mode!=='name'&&d.managerFlat.includes(qflat))){score=180;reason=d.nameFlat.includes(qflat)?'جزء من اسم المدرسة':'جزء من اسم المدير';category='close';}
+      else if(qflat.length>=4&&mode!=='name'&&d.specialistFlat.includes(qflat)){score=178;reason='جزء من اسم الأخصائي/ة';category='close';}
       let numScore=0;
       if(nameNums.length){
         if(nameNums.some(x=>d.nums.includes(x)))numScore=1;
@@ -187,7 +189,7 @@
       }
       // Handles a dropped/added space or one typo in a short joined query.
       if(qflat.length>=4&&qflat.length<=40&&!needNumeric){
-        for(const name of mode==='name'?[d.nameFlat]:[d.nameFlat,d.managerFlat]){
+        for(const name of mode==='name'?[d.nameFlat]:[d.nameFlat,d.managerFlat,d.specialistFlat]){
           if(Math.abs(name.length-qflat.length)>2)continue;
           const diff=distance(qflat,name,2);
           if(diff<=2&&score<155-diff*10){score=155-diff*10;category='close';reason='اسم قريب مع خطأ إملائي';}

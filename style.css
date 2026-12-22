@@ -84,7 +84,10 @@ button{cursor:pointer}
 .chip.check::before{content:"";width:14px;height:14px;border-radius:4px;border:1.5px solid currentColor;display:inline-block}
 .chip.check:has(input:checked)::before{background:var(--navy) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M3 8.5l3 3 7-7' fill='none' stroke='white' stroke-width='2.2'/%3E%3C/svg%3E") center/12px no-repeat;border-color:var(--navy)}
 .sep{width:1px;height:22px;background:rgba(255,255,255,.2);margin:0 4px}
-.filters{display:grid;grid-template-columns:1.3fr 1fr .8fr 1fr auto;gap:10px;margin-top:14px}
+.filters{display:grid;grid-template-columns:1.2fr .9fr .75fr .9fr 1.45fr auto;gap:10px;margin-top:14px}
+.filters:not(:has(.spec-field)){grid-template-columns:1.3fr 1fr .8fr 1fr auto}
+.spec-link{background:none;border:0;padding:0;font:inherit;color:inherit;text-align:inherit;cursor:pointer;text-decoration:underline dotted;text-underline-offset:4px;text-decoration-color:#9aa5b1}
+.spec-link:hover{color:var(--navy);text-decoration-style:solid}
 .field label{display:block;font-size:12.5px;color:#b9cadb;margin:0 4px 6px}
 .field select{width:100%;height:48px;border-radius:13px;border:1px solid rgba(255,255,255,.18);background:#fbfaf6 url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 8'%3E%3Cpath d='M1 1.5l5 5 5-5' fill='none' stroke='%23173f67' stroke-width='1.8'/%3E%3C/svg%3E") 14px center/12px no-repeat;color:var(--navy-deep);padding:0 14px 0 34px;font-weight:600;font-size:14.5px;-webkit-appearance:none;appearance:none}
 .field select.active{box-shadow:0 0 0 3px #d6b878}
@@ -384,7 +387,7 @@ dialog.full{width:calc(100vw - 24px);max-width:1240px;height:calc(100vh - 24px);
   .brand .today{grid-column:1/-1;grid-row:2;justify-self:center}
   .stats{grid-template-columns:repeat(3,1fr)}
   .filters{grid-template-columns:1fr 1fr}
-  .filters .reset{grid-column:1/-1}
+  .filters .reset,.filters .spec-field{grid-column:1/-1}
   .kpis{grid-template-columns:1fr 1fr}
   .rgrid{grid-template-columns:1fr}
 }

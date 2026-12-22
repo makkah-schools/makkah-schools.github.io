@@ -102,6 +102,52 @@ def kw(t):
         if re.search(p, t): return gv
     return ''
 
+# ---------- «أخصائي/ات الإدارة المدرسية» ----------
+# The names come from a sheet made from a PDF, so one person can be written several ways
+# («موس ى», «املطرفي», «بدربن», «ناصرأحمد», «عبد الله»/«عبدالله», hidden direction marks).
+# Each name is tidied, spellings of the same person are grouped, and the most frequent spelling is kept.
+SPEC = next((h for h in ORDER if re.search('[أا]خصائي', h)), None)
+BIDI = re.compile('[\u200e\u200f\u202a-\u202e\u2066-\u2069]')
+def split_al(t):
+    # «العزيزالحاتمي» -> «العزيز الحاتمي»; «عبدالله» and «عبدالرحمن» stay as they are
+    for m in re.finditer('ال', t):
+        pre, suf = t[:m.start()], t[m.start() + 2:]
+        if len(pre) >= 3 and len(suf) >= 4 and not re.search('(عبد|[اأ]بو)$', pre):
+            return pre + ' ' + split_al('ال' + suf)
+    return t
+def person(v):
+    x = re.sub(r'\s+', ' ', BIDI.sub('', str(v or ''))).strip()
+    x = re.sub(r'^د\s*\.\s*', 'د. ', x)
+    x = re.sub(r'(\S) ([يى])(?= |$)', r'\1\2', x)          # «موس ى» -> «موسى»
+    x = re.sub(r'(?<![^ ])امل(?=\S{2})', 'الم', x)         # «املطرفي» -> «المطرفي»
+    x = re.sub(r'(?<=[^\sال])أحمد', ' أحمد', x)            # «ناصرأحمد» -> «ناصر أحمد»
+    x = re.sub(r'(?<=\S{2})بن(?= )', ' بن', x)             # «بدربن علي» -> «بدر بن علي»
+    return re.sub(r'\s+', ' ', ' '.join(split_al(t) for t in x.split(' '))).strip()
+def pkey(x):
+    return ''.join(w for w in n(x).split() if w not in ('بن', 'د')).replace('يحيي', 'يحي')
+def near1(a, b):
+    # one letter changed, added or dropped
+    if abs(len(a) - len(b)) > 1: return False
+    if len(a) == len(b): return sum(x != y for x, y in zip(a, b)) <= 1
+    if len(a) > len(b): a, b = b, a
+    return any(b[:i] + b[i + 1:] == a for i in range(len(b)))
+spec_name = {}
+if SPEC:
+    forms = collections.Counter(person(r[col[SPEC]]) for r in recs if person(r[col[SPEC]]))
+    groups_ = {}
+    for f, c in forms.items(): groups_.setdefault(pkey(f), collections.Counter())[f] += c
+    keys = sorted(groups_, key=lambda k: -sum(groups_[k].values()))
+    for i, k in enumerate(keys):  # a rare spelling one letter away from a frequent one joins it
+        for big in keys[:i]:
+            if len(k) >= 10 and k in groups_ and big in groups_ and near1(k, big):
+                groups_[big].update(groups_.pop(k)); break
+    for g in groups_.values():
+        best = max(g.items(), key=lambda kv: (kv[1], len(kv[0])))[0]
+        for f in g: spec_name[f] = best
+    merged = {f: b for f, b in spec_name.items() if f != b}
+    print('specialists', len(set(spec_name.values())), 'spellings merged', len(merged))
+    for f, b in sorted(merged.items(), key=lambda kv: kv[1]): print('  ', f, '->', b)
+
 schools, gov, sector, via, secrets_by_id = [], {}, {}, collections.Counter(), {}
 for i, r in enumerate(recs):
     code = str(r[col['الرقم الوزاري']]).strip()
@@ -122,6 +168,9 @@ for i, r in enumerate(recs):
     if dep: secrets_by_id[i]['pendingDeputy'] = dep
     secrets_by_id[i]['rawSecret'] = [cell(r[col[h]]) for h in SECRET_COLS]
     s['raw'] = [cell(r[col[h]]) for h in PUBLIC_COLS]
+    if SPEC:
+        s['specialist'] = spec_name.get(person(r[col[SPEC]]), '')
+        s['raw'][PUBLIC_COLS.index(SPEC)] = s['specialist']
     sec = by_rev.get(code, '')
     if sec: via['guide-number'] += 1
     else:

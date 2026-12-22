@@ -27,6 +27,12 @@
   const areaRow = s => s.sector ? s.sector : (s.gov === 'مكة المكرمة' ? 'مكة المكرمة (قطاع غير محدد)' : s.gov);
   const AREA_ROWS = [...SECTORS, 'مكة المكرمة (قطاع غير محدد)', ...GOV_ORDER.slice(1)];
   const managerTitle = s => s.gender === 'بنات' ? 'مديرة المدرسة' : 'مدير المدرسة';
+  // «أخصائي/ات الإدارة المدرسية» (shown when the spreadsheet has that column)
+  const SPEC_COL = (META.order || []).find(h => /[أا]خصائي/.test(h)) || '';
+  const specTitle = s => s.gender === 'بنات' ? 'أخصائية الإدارة المدرسية' : 'أخصائي الإدارة المدرسية';
+  const NO_SPEC = 'غير محدد';
+  const specOf = s => s.specialist || NO_SPEC;
+  const FILTERS = ['area', 'stage', 'gender', 'type', ...(SPEC_COL ? ['spec'] : [])];
 
   // default order: area, stage, name
   const sortKey = new Map(DATA.map(s => [s.id, [ord(GOV_ORDER, s.gov), s.sector ? ord(SECTORS, s.sector) : 9, ord(STAGES, s.stage)]]));
@@ -38,12 +44,12 @@
   const groupSize = new Map();
   for (const s of DATA) if (s.group) groupSize.set(s.group, (groupSize.get(s.group) || 0) + 1);
 
-  const state = { q: '', mode: 'all', expanded: false, area: '', stage: '', gender: '', type: '', group: 0, shown: PAGE, weak: false };
+  const state = { q: '', mode: 'all', expanded: false, area: '', stage: '', gender: '', type: '', spec: '', group: 0, shown: PAGE, weak: false };
   let index = null, hits = new Map(), current = [], strongCount = 0, weakCount = 0;
 
   function getIndex() {
     if (!index) index = SchoolSearch.index(DATA.map(s => ({
-      id: s.id, name: s.name, code: s.code, manager: s.manager, stage: s.stage, gender: s.gender,
+      id: s.id, name: s.name, code: s.code, manager: s.manager, specialist: s.specialist, stage: s.stage, gender: s.gender,
       sector: s.sector, region: s.gov, town: s.town, type: s.type, office: s.office,
       ...(admin ? { identity: s.identity, phone: s.phone, email: s.email } : {}),
       ...(editor && deputyOf(s).name ? { manager: s.manager + ' ' + deputyOf(s).name } : {})
@@ -70,21 +76,33 @@
     fillSelect('stage', STAGES, count(DATA, s => s.stage));
     fillSelect('gender', GENDERS, count(DATA, s => s.gender));
     fillSelect('type', TYPE_ORDER, count(DATA, s => s.type));
+    if (!SPEC_COL) { $('spec-field').remove(); return; }
+    const sp = $('spec'), sc = count(DATA, specOf);
+    for (const [g, label] of [['بنين', 'أخصائيو مدارس البنين'], ['بنات', 'أخصائيات مدارس البنات']]) {
+      const names = [...new Set(DATA.filter(s => s.gender === g && s.specialist).map(s => s.specialist))].sort((a, b) => a.localeCompare(b, 'ar'));
+      if (!names.length) continue;
+      const og = document.createElement('optgroup'); og.label = label;
+      for (const v of names) og.appendChild(new Option(`${v} (${fmt(sc.get(v))})`, v));
+      sp.appendChild(og);
+    }
+    if (sc.get(NO_SPEC)) sp.appendChild(new Option(`مدارس دون أخصائي/ة (${fmt(sc.get(NO_SPEC))})`, NO_SPEC));
   }
   function passes(s) {
     if (state.area) {
       const [k, v] = state.area.split(':');
       if (k === 'gov' ? s.gov !== v : s.sector !== v) return false;
     }
-    return (!state.stage || s.stage === state.stage) && (!state.gender || s.gender === state.gender) && (!state.type || s.type === state.type);
+    return (!state.stage || s.stage === state.stage) && (!state.gender || s.gender === state.gender) && (!state.type || s.type === state.type)
+      && (!state.spec || specOf(s) === state.spec);
   }
-  const hasFilters = () => !!(state.area || state.stage || state.gender || state.type);
+  const hasFilters = () => !!(state.area || state.stage || state.gender || state.type || state.spec);
   function filterText() {
     const parts = [];
     if (state.area) parts.push(state.area.split(':')[1]);
     if (state.stage) parts.push(state.stage);
     if (state.gender) parts.push(state.gender);
     if (state.type) parts.push(state.type);
+    if (state.spec) parts.push(state.spec === NO_SPEC ? 'دون أخصائي/ة' : 'الأخصائي/ة: ' + state.spec);
     return parts.join(' · ');
   }
 
@@ -193,6 +211,7 @@ ${why}
 <div class="detail"><dt>مكتب التعليم</dt><dd>${dd(s.office)}</dd></div>
 <div class="detail"><dt>السلطة</dt><dd>${dd(s.authority)}</dd></div>
 <div class="detail wide"><dt>${managerTitle(s)}</dt><dd>${dd(s.manager)}</dd></div>
+${SPEC_COL ? `<div class="detail wide"><dt>${specTitle(s)}</dt><dd>${s.specialist ? `<button type="button" class="spec-link" data-spec="${esc(s.specialist)}" title="عرض كل مدارس ${esc(s.specialist)}">${esc(s.specialist)}</button>` : dd('')}</dd></div>` : ''}
 </dl>${contactBlock(s)}${g}<div class="card-actions"><button type="button" class="view-all" data-view="${s.id}">${ICON_EYE}عرض جميع البيانات</button>${mapOf(s) ? `<a class="view-all map-link" href="${esc(mapOf(s))}" target="_blank" rel="noopener" aria-label="موقع ${esc(s.name)} على الخريطة">${ICON_PIN}الخريطة</a>` : ''}</div>${editor ? `<div class="edit-row"><button type="button" class="ebtn" data-edit="${s.id}">${ICON_EDIT}تعديل</button><button type="button" class="ebtn del" data-del="${s.id}">${ICON_DEL}حذف</button></div>` : ''}</article>`;
   }
 
@@ -227,7 +246,7 @@ ${why}
       gb.hidden = false;
     } else gb.hidden = true;
     renderStats();
-    for (const id of ['area', 'stage', 'gender', 'type']) $(id).classList.toggle('active', !!state[id]);
+    for (const id of FILTERS) $(id).classList.toggle('active', !!state[id]);
     $('clear-q').hidden = !state.q;
   }
 
@@ -245,7 +264,7 @@ ${why}
       if (state.q) p.set('q', state.q);
       if (state.mode !== 'all') p.set('mode', state.mode);
       if (state.expanded) p.set('x', '1');
-      for (const k of ['area', 'stage', 'gender', 'type']) if (state[k]) p.set(k, state[k]);
+      for (const k of FILTERS) if (state[k]) p.set(k, state[k]);
       if (state.group) p.set('g', state.group);
       const qs = p.toString();
       history.replaceState(null, '', location.pathname + (qs ? '?' + qs : ''));
@@ -256,7 +275,7 @@ ${why}
     state.q = p.get('q') || '';
     state.mode = ['all', 'name', 'code'].includes(p.get('mode')) ? p.get('mode') : 'all';
     state.expanded = p.get('x') === '1';
-    for (const k of ['area', 'stage', 'gender', 'type']) {
+    for (const k of FILTERS) {
       const v = p.get(k) || '';
       state[k] = [...$(k).options].some(o => o.value === v) ? v : '';
     }
@@ -266,16 +285,16 @@ ${why}
     $('q').value = state.q;
     document.querySelector(`input[name="mode"][value="${state.mode}"]`).checked = true;
     $('expanded').checked = state.expanded;
-    for (const k of ['area', 'stage', 'gender', 'type']) $(k).value = state[k];
+    for (const k of FILTERS) $(k).value = state[k];
     updateModeText();
   }
   function resetAll() {
-    Object.assign(state, { q: '', area: '', stage: '', gender: '', type: '', group: 0 });
+    Object.assign(state, { q: '', area: '', stage: '', gender: '', type: '', spec: '', group: 0 });
     syncControls(); update();
   }
 
   const MODE_TEXT = {
-    all: ['البحث الذكي في المدارس', 'اسم المدرسة أو رقمها أو اسم المدير', 'يتجاهل الهمزات والتاء المربوطة والتشكيل، ويفهم الأعداد المكتوبة بالحروف مثل «الثالثة والعشرون»، ويصحح الكتابة إذا كانت لوحة المفاتيح على الإنجليزية.'],
+    all: ['البحث الذكي في المدارس', SPEC_COL ? 'اسم المدرسة أو رقمها أو اسم المدير أو الأخصائي' : 'اسم المدرسة أو رقمها أو اسم المدير', 'يتجاهل الهمزات والتاء المربوطة والتشكيل، ويفهم الأعداد المكتوبة بالحروف مثل «الثالثة والعشرون»، ويصحح الكتابة إذا كانت لوحة المفاتيح على الإنجليزية.'],
     name: ['البحث باسم المدرسة', 'اكتب اسم المدرسة أو كلمات منه، حتى مع خطأ إملائي', 'يبحث في أسماء المدارس فقط، مع اختلاف الكتابة وترتيب الكلمات والأعداد المكتوبة بالحروف.'],
     code: ['البحث بالرقم الوزاري', 'اكتب الرقم الوزاري كاملًا أو جزءًا منه', 'يقبل الأرقام العربية والإنجليزية، والأرقام القريبة تظهر كاحتمالات للمراجعة.']
   };
@@ -302,8 +321,8 @@ ${why}
   $('clear-q').addEventListener('click', () => { state.q = ''; $('q').value = ''; update(); $('q').focus(); });
   document.querySelectorAll('input[name="mode"]').forEach(r => r.addEventListener('change', () => { state.mode = r.value; updateModeText(); update(); }));
   $('expanded').addEventListener('change', () => { state.expanded = $('expanded').checked; update(); });
-  for (const k of ['area', 'stage', 'gender', 'type']) $(k).addEventListener('change', () => { state[k] = $(k).value; state.group = 0; update(); });
-  $('reset').addEventListener('click', () => { Object.assign(state, { area: '', stage: '', gender: '', type: '', group: 0 }); syncControls(); update(); });
+  for (const k of FILTERS) $(k).addEventListener('change', () => { state[k] = $(k).value; state.group = 0; update(); });
+  $('reset').addEventListener('click', () => { Object.assign(state, { area: '', stage: '', gender: '', type: '', spec: '', group: 0 }); syncControls(); update(); });
   $('more').addEventListener('click', () => { state.shown += PAGE; render(); });
   $('show-weak').addEventListener('click', () => { state.weak = true; compute(); state.shown = Math.max(state.shown, strongCount + PAGE); render(); });
   $('results').addEventListener('click', e => {
@@ -316,7 +335,12 @@ ${why}
     const dl = e.target.closest('[data-del]');
     if (dl) { askDelete(+dl.dataset.del); return; }
     const g = e.target.closest('[data-group]');
-    if (g) { state.group = +g.dataset.group; update(); $('results-card').scrollIntoView({ behavior: 'smooth', block: 'start' }); }
+    if (g) { state.group = +g.dataset.group; update(); $('results-card').scrollIntoView({ behavior: 'smooth', block: 'start' }); return; }
+    const sp = e.target.closest('[data-spec]');
+    if (sp) {
+      Object.assign(state, { q: '', area: '', stage: '', gender: '', type: '', spec: sp.dataset.spec, group: 0 });
+      syncControls(); update(); $('results-card').scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
   });
   $('group-close').addEventListener('click', () => { state.group = 0; update(); });
   $('share').addEventListener('click', () => { saveUrl(); setTimeout(() => copyText(location.href).then(() => toast('نُسخ رابط البحث الحالي')), 320); });
@@ -364,6 +388,13 @@ ${why}
       rows: [['مدرسة واحدة', dist[0]], ['مدرستين', dist[1]], ['3 مدارس', dist[2]], ['4 مدارس فأكثر', dist[3]]].filter(r => r[1]),
       total: ['إجمالي المديرين والمديرات', mgr.size], bars: true
     });
+    if (SPEC_COL) {
+      const names = [...by(specOf)].sort((a, b) => (a[0] === NO_SPEC) - (b[0] === NO_SPEC) || b[1] - a[1] || a[0].localeCompare(b[0], 'ar'));
+      T.push({
+        title: 'حسب أخصائي/ة الإدارة المدرسية', wide: true, head: ['أخصائي/ة الإدارة المدرسية', 'بنين', 'بنات', 'الإجمالي'],
+        rows: names.map(([v, n]) => [v === NO_SPEC ? 'دون أخصائي/ة' : v, ...GENDERS.map(g => rows.filter(s => specOf(s) === v && s.gender === g).length), n]), total: gtot
+      });
+    }
     return { T, managers: mgr.size };
   }
 
@@ -455,6 +486,7 @@ ${why}
     ['الجنس', 9, s => s.gender], ['نوع التعليم', 20, s => s.type], ['مكتب التعليم', 18, s => s.office],
     ['المحافظة', 14, s => s.gov], ['القطاع', 13, s => s.sector], ['المدينة / القرية', 30, s => s.town],
     ['المنطقة الإدارية', 14, s => s.region], ['السلطة', 9, s => s.authority], ['مدير / مديرة المدرسة', 34, s => s.manager],
+    ...(SPEC_COL ? [['أخصائي/ة الإدارة المدرسية', 34, s => s.specialist || '']] : []),
     ['موقع المدرسة', 17, s => { const u = mapOf(s); return u ? { text: 'عرض على الخريطة', hyperlink: u } : ''; }]
   ];
   const MAP_XL = COLS.findIndex(c => c[0] === 'موقع المدرسة') + 1;
@@ -520,7 +552,7 @@ ${why}
     const out = [];
     for (const h of order) {
       const pi = pub.indexOf(h);
-      if (pi >= 0) { out.push({ h, v: (s.raw || [])[pi] || '' }); continue; }
+      if (pi >= 0) { out.push({ h: h === SPEC_COL ? specTitle(s) : h, v: (s.raw || [])[pi] || '' }); continue; }
       const si = sec.indexOf(h);
       if (si >= 0) out.push(admin ? { h, v: (s.rawSecret || [])[si] || '', sec: true } : { h, locked: true });
     }
@@ -772,6 +804,7 @@ ${deps.length && deps.some(r => r.v) ? `<tr class="sec-title"><td colspan="4">ب
     'رابط موقع المدرسة': { ltr: true, wide: true, type: 'url' },
     'اسم الوكيل/ة': { wide: true, dep: true }, 'رقم الوكيل/ة': { ltr: true, dep: true, inputmode: 'tel' }, 'هوية الوكيل/ة': { ltr: true, dep: true, inputmode: 'numeric' }
   };
+  if (SPEC_COL) FIELD_KIND[SPEC_COL] = { wide: true };
   const isMgrCol = h => (META.secretCols || []).includes(h) || h === 'اسم مدير المدرسة';
   function distinctRaw(h) {
     const i = (META.cols || []).indexOf(h); if (i < 0) return [];
@@ -791,7 +824,7 @@ ${deps.length && deps.some(r => r.v) ? `<tr class="sec-title"><td colspan="4">ب
       const vals = distinctRaw(h); if (value && !vals.includes(value)) vals.unshift(value);
       input = `<select ${attrs}><option value="">اختر…</option>${vals.map(v => `<option${v === value ? ' selected' : ''}>${esc(v)}</option>`).join('')}</select>`;
     } else {
-      const list = ['المدينة/القرية', 'المنطقة الإدارية', 'السلطة', 'مكتب التعليم', 'نوع التعليم'].includes(h) ? `dl-${id}` : '';
+      const list = ['المدينة/القرية', 'المنطقة الإدارية', 'السلطة', 'مكتب التعليم', 'نوع التعليم', SPEC_COL].includes(h) ? `dl-${id}` : '';
       input = `<input ${attrs} type="${k.type || 'text'}" value="${esc(value)}" autocomplete="off"${list ? ` list="${list}"` : ''}>`
         + (list ? `<datalist id="${list}">${distinctRaw(h).slice(0, 300).map(v => `<option value="${esc(v)}">`).join('')}</datalist>` : '');
     }
@@ -851,6 +884,7 @@ ${deps.length && deps.some(r => r.v) ? `<tr class="sec-title"><td colspan="4">ب
     const g = h => (vals[h] ?? '').trim();
     if (vals['هوية مدير المدرسة']) vals['هوية مدير المدرسة'] = digits(vals['هوية مدير المدرسة']);
     for (const h of ['جوال مدير المدرسة']) if (vals[h]) vals[h] = phoneStore(vals[h]);
+    if (SPEC_COL && vals[SPEC_COL]) vals[SPEC_COL] = vals[SPEC_COL].replace(/[\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, '').replace(/\s+/g, ' ').trim();
     const raw = (META.cols || []).map((h, i) => h in vals ? g(h) : (prevRaw || [])[i] || '');
     const rawSecret = (META.secretCols || []).map((h, i) => h in vals ? g(h) : (prevSecRaw || [])[i] || '');
     const [k, v] = (vals.__area || 'gov:غير محدد').split(':');
@@ -860,6 +894,7 @@ ${deps.length && deps.some(r => r.v) ? `<tr class="sec-title"><td colspan="4">ب
       authority: cleanText(g('السلطة')), region: cleanText(g('المنطقة الإدارية')), manager: g('اسم مدير المدرسة').replace(/\s+/g, ' '),
       raw, gov: k === 'sector' ? 'مكة المكرمة' : v, sector: k === 'sector' ? v : ''
     };
+    if (SPEC_COL) row.specialist = SPEC_COL in vals ? g(SPEC_COL) : (prevRaw || [])[(META.cols || []).indexOf(SPEC_COL)] || '';
     const sec = { identity: g('هوية مدير المدرسة'), phone: g('جوال مدير المدرسة'), email: g('البريد الإلكتروني لمدير المدرسة') };
     for (const x of Object.keys(sec)) if (!sec[x]) delete sec[x];
     sec.rawSecret = rawSecret;
@@ -1238,6 +1273,7 @@ ${deps.length && deps.some(r => r.v) ? `<tr class="sec-title"><td colspan="4">ب
     gender: { label: 'الجنس', order: GENDERS, key: s => s.gender },
     type: { label: 'نوع التعليم', order: TYPE_ORDER, key: s => s.type },
     office: { label: 'مكتب التعليم', order: null, key: s => s.office },
+    spec: { label: 'أخصائي/ة الإدارة المدرسية', order: null, key: specOf },
     mgr: { label: 'المديرون حسب عدد المدارس', order: ['مدرسة واحدة', 'مدرستان', '3 مدارس', '4 مدارس فأكثر'], ordinal: true, managers: true }
   };
   const SHAPES = { bar: 'أعمدة', hbar: 'أعمدة أفقية', donut: 'دائرة', line: 'خطوط', pct: 'نسب مئوية' };
